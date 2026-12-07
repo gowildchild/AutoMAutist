@@ -74,6 +74,12 @@ def home_dashboard(request):
     ctrl, _ = SystemControlState.objects.get_or_create(entity_id='user.primary')
     latest_logged = MoodLogEntry.objects.filter(entity_id='user.primary', is_active=True).first()
 
+    # enable auditing #
+    from core.models import ApiAuditLog
+    recent_api_logs = ApiAuditLog.objects.all()[:15]
+    api_failure_count = ApiAuditLog.objects.filter(status_code__gte=400).count()
+    ####################
+
     active_mask = ctrl.active_mood_mask or (latest_logged.mood_mask if latest_logged else 1)
     active_profile = profiles.filter(state_mask=active_mask).first() or profiles.first()
 
@@ -93,6 +99,8 @@ def home_dashboard(request):
         'active_mask': active_mask,
         'active_profile': active_profile,
         'latest_logged': latest_logged,
+        'failure_logged': recent_api_logs,
+        'failure_count':  api_failure_count,
         'profiles_json': profiles_json,
     })
 

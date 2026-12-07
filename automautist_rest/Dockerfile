@@ -31,6 +31,8 @@ RUN mkdir -p /app/core/static && \
     mkdir -p /app/core/relax && \
     mkdir -p /app/core/mood && \
     mkdir -p /app/core/domotica && \
+    mkdir -p /app/core/actions && \
+    mkdir -p /app/core/tasks && \
     mkdir -p /app/core/control/migrations && \
     mkdir -p /app/core/assist/migrations && \
     mkdir -p /app/core/assistant/migrations && \
@@ -39,6 +41,8 @@ RUN mkdir -p /app/core/static && \
     mkdir -p /app/core/relax/migrations && \
     mkdir -p /app/core/mood/migrations && \
     mkdir -p /app/core/domotica/migrations && \
+    mkdir -p /app/core/tasks/migrations && \
+    mkdir -p /app/core/actions/migrations && \
     touch /app/core/assist/__init__.py \
           /app/core/assistant/__init__.py \
           /app/core/coaching/__init__.py \
@@ -54,6 +58,8 @@ RUN mkdir -p /app/core/static && \
           /app/core/coaching/migrations/__init__.py \
           /app/core/control/migrations/__init__.py \
           /app/core/dashboard/migrations/__init__.py \
+          /app/core/tasks/migrations/__init__.py \
+          /app/core/actions/migrations/__init__.py \
           /app/core/relax/migrations/__init__.py
 
 # Downloads the actual compiled release zip file, extracts it, and cleans up
@@ -64,7 +70,7 @@ RUN mkdir -p /app/core/static && \
     rm -rf /tmp/bootstrap.zip /tmp/bootstrap-dist
 
 # Pre-build migrations and static files once during image build for fast startup
-RUN python3 /app/manage.py makemigrations core domotica assist mood --noinput && \
+RUN python3 /app/manage.py makemigrations core domotica assist mood actions tasks --noinput && \
     python3 /app/manage.py collectstatic --noinput
 
 LABEL \

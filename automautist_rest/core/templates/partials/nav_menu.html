@@ -11,6 +11,12 @@
         {% if request.resolver_match.url_name == 'admin-dashboard' %}🏠 Dashboard{% else %}Dashboard{% endif %}
       </a>
 
+      <a href="{% url 'tasks-manager-ui' %}"
+         class="btn py-1 px-2 {% if request.resolver_match.url_name == 'tasks-manager-ui' %}btn-light text-primary fw-bold btn-sm{% else %}btn-outline-light border-0{% endif %}"
+         style="{% if request.resolver_match.url_name != 'tasks-manager-ui' %}font-size: 0.78rem;{% endif %}">
+        {% if request.resolver_match.url_name == 'tasks-manager-ui' %}⏰ Tasks{% else %}Tasks{% endif %}
+      </a>
+
       <a href="{% url 'domotica-dashboard' %}"
          class="btn py-1 px-2 {% if request.resolver_match.url_name == 'domotica-dashboard' or request.resolver_match.url_name == 'domotica-dashboard-no-slash' %}btn-light text-dark fw-bold btn-sm{% else %}btn-outline-light border-0{% endif %}"
          style="{% if request.resolver_match.url_name != 'domotica-dashboard' and request.resolver_match.url_name != 'domotica-dashboard-no-slash' %}font-size: 0.78rem;{% endif %}">

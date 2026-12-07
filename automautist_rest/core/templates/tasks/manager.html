@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AutoMAutist — Tasks &amp; Actions Manager</title>
+  <style>
+    :root {
+      --bg: #11161d; --panel: #19212b; --border: #2a3644; --text: #e6edf3;
+      --muted: #8b9bb0; --accent: #2f81f7; --ok: #2ea043; --warn: #d29922; --danger: #da3633;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px; }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .tabs { display: flex; gap: 8px; }
+    button {
+      background: #232d3b; color: var(--text); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 0.85rem;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+    button.warn { background: #4b3810; border-color: var(--warn); color: #ffd670; }
+    button.danger { background: #491818; border-color: var(--danger); color: #ff9b99; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .card.locked { border-color: var(--warn); }
+    .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .slug { font-family: monospace; color: var(--muted); font-size: 0.8rem; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; }
+    .badge.active { background: rgba(46, 160, 67, 0.2); color: #56d364; }
+    .badge.locked { background: rgba(210, 153, 34, 0.2); color: #e3b341; }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+    dialog {
+      background: var(--panel); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; width: min(680px, 95vw); padding: 18px;
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+    .full { grid-column: 1 / -1; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+    input, select, textarea {
+      background: #0d1117; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 7px 9px; font-size: 0.88rem;
+    }
+    textarea { font-family: monospace; min-height: 90px; }
+    .bit-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; background: #0d1117; padding: 10px; border-radius: 6px; border: 1px solid var(--border); }
+    .bit-item { display: flex; flex-direction: row; align-items: center; gap: 6px; color: var(--text); font-size: 0.78rem; }
+    .hidden { display: none !important; }
+    #toast { position: fixed; bottom: 18px; right: 18px; background: #232d3b; border: 1px solid var(--accent); padding: 10px 14px; border-radius: 8px; display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>AutoMAutist — Tasks &amp; Action Providers</h1>
+      <div class="slug">Safe configuration manager (Locked items cannot be overwritten, erased, or deleted)</div>
+    </div>
+    <div class="tabs">
+      <button id="tab-tasks" class="primary" onclick="switchTab('tasks')">Tasks</button>
+      <button id="tab-providers" onclick="switchTab('providers')">Action Providers</button>
+      <button class="ok" onclick="openNewModal()">+ Add New</button>
+      <button class="warn" onclick="openTokenModal()">API Token</button>
+    </div>
+  </header>
+
+  <section id="view-tasks" class="grid"></section>
+  <section id="view-providers" class="grid hidden"></section>
+
+  <div id="toast"></div>
+
+  <!-- Task Modal -->
+  <dialog id="task-modal">
+    <form method="dialog" onsubmit="saveTask(event)">
+      <h3 id="task-modal-title">New Task</h3>
+      <div class="form-grid">
+        <label>Slug (unique ID)<input id="t-slug" required pattern="[a-z0-9-_]+" placeholder="alarm-morning" /></label>
+        <label>Friendly Name<input id="t-name" required placeholder="Morning Alarm" /></label>
+        <label class="full">Description<input id="t-desc" placeholder="What this task or timer does" /></label>
+
+        <div class="full">
+          <div style="font-size:0.8rem;color:var(--muted);margin-bottom:4px;">Snooze &amp; Alert Behavior Flags</div>
+          <div class="bit-grid" id="t-param-bits"></div>
+        </div>
+
+        <label>Nag Interval (minutes, 0 = off)<input id="t-nag-min" type="number" min="0" max="150" step="10" value="10" /></label>
+        <label>Max Snoozes (0 = infinite, 1–15)<input id="t-max-snooze" type="number" min="0" max="15" value="3" /></label>
+        <label>Alarm Stage Blinks (0 = steady)<input id="t-blink-alarm" type="number" min="0" max="20" value="3" /></label>
+        <label>Over-Max Stage Blinks<input id="t-blink-max" type="number" min="0" max="20" value="6" /></label>
+
+        <label>Dark FG / BG<div style="display:flex;gap:6px;"><input id="t-dark-fg" type="color" value="#6e96ff" /><input id="t-dark-bg" type="color" value="#000a5f" /></div></label>
+        <label>HMI-LED FG / BG<div style="display:flex;gap:6px;"><input id="t-hmi-fg" type="color" value="#ff8c14" /><input id="t-hmi-bg" type="color" value="#1a0900" /></div></label>
+
+        <label class="full">Trigger Actions JSON (alarm / snooze / maximum / clear)<textarea id="t-actions">{}</textarea></label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" onclick="document.getElementById('task-modal').close()">Cancel</button>
+        <button type="submit" class="primary">Save Task</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Stateless M2M Token Generator Modal -->
+  <dialog id="token-modal">
+    <form method="dialog" onsubmit="mintEndpointToken(event)">
+      <h3>Mint Stateless M2M API Token (<code>ama_...</code>)</h3>
+      <div class="form-grid">
+        <label>Client / Device Name<input id="tok-name" required placeholder="esphome-kitchen-hmi" /></label>
+        <label>Target Task or Provider
+          <select id="tok-target" required></select>
+        </label>
+        <label>Allowed Scopes (comma-separated)<input id="tok-scopes" value="tasks:start,tasks:ack,tasks:snooze" /></label>
+        <label>Allowed CIDRs (comma-separated, blank = any)<input id="tok-cidrs" placeholder="192.168.7.0/24, 172.30.32.0/23" /></label>
+        <label>Allowed ASNs (comma-separated, blank = any)<input id="tok-asns" placeholder="6848" /></label>
+        <label>Expiration (Days, 0 = never)<input id="tok-days" type="number" min="0" value="365" /></label>
+        <div class="full hidden" id="tok-result-box">
+          <div style="font-size:0.8rem;color:#56d364;margin-bottom:4px;">Signed Token (copy now — shown once):</div>
+          <div style="display:flex;gap:6px;">
+            <input id="tok-output" readonly style="flex:1;font-family:monospace;" />
+            <button type="button" class="ok" onclick="navigator.clipboard.writeText(document.getElementById('tok-output').value);toast('Copied token')">Copy</button>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" onclick="document.getElementById('token-modal').close()">Close</button>
+        <button type="submit" class="primary">Generate Signed Token</button>
+      </div>
+    </form>
+  </dialog>
+
+
+  <!-- Provider Modal -->
+  <dialog id="provider-modal">
+    <form method="dialog" onsubmit="saveProvider(event)">
+      <h3 id="provider-modal-title">New Action Provider</h3>
+      <div class="form-grid">
+        <label>Slug<input id="p-slug" required pattern="[a-z0-9-_]+" placeholder="pushover-main" /></label>
+        <label>Friendly Name<input id="p-name" required placeholder="Pushover Primary" /></label>
+        <label>Driver
+          <select id="p-driver">
+            <option value="http_form_push">http_form_push (Pushover / Form API)</option>
+            <option value="http_json_push">http_json_push (Webhook / ntfy / Gotify)</option>
+            <option value="mqtt_publish">mqtt_publish (MQTT / Zigbee2MQTT)</option>
+            <option value="hass_service">hass_service (Home Assistant REST)</option>
+          </select>
+        </label>
+        <label>Auth Type
+          <select id="p-auth">
+            <option value="user_key">API Token + User Key</option>
+            <option value="api_key">API Key Header</option>
+            <option value="bearer">Bearer Token</option>
+            <option value="oauth2">OAuth2 (Refresh Token)</option>
+            <option value="mqtt">MQTT Username / Password</option>
+            <option value="none">None</option>
+          </select>
+        </label>
+        <label class="full">Base URL (HTTP drivers)<input id="p-url" placeholder="https://pushover.net" /></label>
+        <label>Host (MQTT)<input id="p-host" placeholder="192.168.7.2" /></label>
+        <label>Port (MQTT)<input id="p-port" type="number" placeholder="1883" /></label>
+        <label>API Key / Token / Client ID<input id="p-apikey" type="password" placeholder="Leave blank or •••••••• to keep" /></label>
+        <label>User Key / Secret / Password<input id="p-userkey" type="password" placeholder="Leave blank or •••••••• to keep" /></label>
+        <label class="full">Extra Config JSON<textarea id="p-extra">{"field_map": {"api_key": "token", "user_key": "user"}}</textarea></label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" onclick="document.getElementById('provider-modal').close()">Cancel</button>
+        <button type="submit" class="primary">Save Provider</button>
+      </div>
+    </form>
+  </dialog>
+
+<script>
+let currentTab = 'tasks';
+let editingSlug = null;
+
+const PARAM_BITS = [
+  [1, 'SNOOZE_ALLOWED'], [2, 'SNOOZE_AUTOMATIC'], [4, 'SNOOZE_MAXIMUM'], [8, 'SNOOZE_NAG'],
+  [16, 'SNOOZE_LOCKED'], [32, 'ALERT_MAX_NAGGING'], [64, 'ALERT_MAX_SECONDARY'],
+  [128, 'ALERT_REQUIRES_2FA'], [256, 'ALERT_REQUIRES_3FA'], [512, 'ALERT_LOG_ACTIONS'],
+  [1024, 'ALERT_KEEP_HIGH'], [2048, 'ALERT_CLEAR_ACK'], [8192, 'ALERT_ON_DASHBOARD']
+];
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.display = 'block';
+  setTimeout(() => el.style.display = 'none', 3200);
+}
+
+function hexToRgb(hex) {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+function rgbToHex(arr, fallback) {
+  if (!Array.isArray(arr) || arr.length < 3) return fallback;
+  return '#' + arr.slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('');
+}
+
+function buildBitCheckboxes() {
+  const box = document.getElementById('t-param-bits');
+  box.innerHTML = PARAM_BITS.map(([bit, name]) =>
+    `<label class="bit-item"><input type="checkbox" data-bit="${bit}" /> ${name}</label>`
+  ).join('');
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.getElementById('tab-tasks').classList.toggle('primary', tab === 'tasks');
+  document.getElementById('tab-providers').classList.toggle('primary', tab === 'providers');
+  document.getElementById('view-tasks').classList.toggle('hidden', tab !== 'tasks');
+  document.getElementById('view-providers').classList.toggle('hidden', tab !== 'providers');
+  tab === 'tasks' ? loadTasks() : loadProviders();
+}
+
+const BASE = "{{ ingress_prefix }}";
+
+async function openTokenModal() {
+  document.getElementById('tok-result-box').classList.add('hidden');
+  const [tData, pData] = await Promise.all([api('/api/tasks/'), api('/api/actions/')]);
+  const sel = document.getElementById('tok-target');
+  sel.innerHTML = [
+    ...tData.tasks.map(t => `<option value="${t.endpoint_uuid}">Task: ${t.friendly_name} (${t.slug})</option>`),
+    ...pData.providers.map(p => `<option value="${p.endpoint_uuid}">Provider: ${p.friendly_name} (${p.slug})</option>`)
+  ].join('');
+  document.getElementById('token-modal').showModal();
+}
+
+async function mintEndpointToken(e) {
+  e.preventDefault();
+  try {
+    const res = await api('/api/actions/policies/', 'POST', {
+      name: document.getElementById('tok-name').value.trim(),
+      endpoint_uuid: document.getElementById('tok-target').value,
+      allowed_scopes: document.getElementById('tok-scopes').value.split(','),
+      allowed_cidrs: document.getElementById('tok-cidrs').value.split(','),
+      allowed_asns: document.getElementById('tok-asns').value.split(','),
+      expiration_days: Number(document.getElementById('tok-days').value || 0),
+    });
+    document.getElementById('tok-output').value = res.token;
+    document.getElementById('tok-result-box').classList.remove('hidden');
+    toast('Minted signed API token');
+  } catch (err) { toast(err.message); }
+}
+
+async function api(url, method = 'GET', body = null) {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(`${BASE}${url}`, opts);
+  const raw = await res.text();
+  let data = {};
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    throw new Error(`HTTP ${res.status}: ${raw.slice(0, 140)}`);
+  }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function loadTasks() {
+  const data = await api('/api/tasks/');
+  const root = document.getElementById('view-tasks');
+  root.innerHTML = data.tasks.map(t => `
+    <div class="card ${t.is_locked ? 'locked' : ''}">
+      <div class="card-head">
+        <div>
+          <strong>${t.friendly_name}</strong>
+          <div class="slug">${t.slug} &bull; runs: ${t.amount}</div>
+        </div>
+        <div>
+          ${t.is_active ? '<span class="badge active">ACTIVE</span>' : ''}
+          ${t.is_locked ? '<span class="badge locked">LOCKED</span>' : ''}
+        </div>
+      </div>
+      <div style="font-size:0.84rem;color:var(--muted);">${t.description || 'No description'}</div>
+      <div class="actions">
+        <button onclick="editTask('${t.slug}')" ${t.is_locked ? 'disabled' : ''}>Edit</button>
+        <button onclick="cloneTask('${t.slug}')">Clone</button>
+        <button class="warn" onclick="toggleLock('tasks', '${t.slug}', ${!t.is_locked})">${t.is_locked ? 'Unlock' : 'Lock'}</button>
+        <button class="warn" onclick="eraseItem('tasks', '${t.slug}')" ${t.is_locked ? 'disabled' : ''}>Erase Stats</button>
+        <button class="danger" onclick="deleteItem('tasks', '${t.slug}')" ${t.is_locked ? 'disabled' : ''}>Delete</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function loadProviders() {
+  const data = await api('/api/actions/');
+  const root = document.getElementById('view-providers');
+  root.innerHTML = data.providers.map(p => `
+    <div class="card ${p.is_locked ? 'locked' : ''}">
+      <div class="card-head">
+        <div>
+          <strong>${p.friendly_name}</strong>
+          <div class="slug">${p.slug} &bull; ${p.driver} (${p.auth_type})</div>
+        </div>
+        <div>
+          ${p.is_locked ? '<span class="badge locked">LOCKED</span>' : ''}
+        </div>
+      </div>
+      <div style="font-size:0.82rem;color:var(--muted);">${p.base_url || (p.host ? `${p.host}:${p.port || 1883}` : p.description || '')}</div>
+      <div class="actions">
+        <button onclick="editProvider('${p.slug}')" ${p.is_locked ? 'disabled' : ''}>Edit</button>
+        <button class="warn" onclick="toggleLock('actions', '${p.slug}', ${!p.is_locked})">${p.is_locked ? 'Unlock' : 'Lock'}</button>
+        <button class="warn" onclick="eraseItem('actions', '${p.slug}')" ${p.is_locked ? 'disabled' : ''}>Erase Tokens/Logs</button>
+        <button class="danger" onclick="deleteItem('actions', '${p.slug}')" ${p.is_locked ? 'disabled' : ''}>Delete</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function openNewModal() {
+  editingSlug = null;
+  if (currentTab === 'tasks') {
+    document.getElementById('task-modal-title').textContent = 'New Task';
+    document.getElementById('t-slug').disabled = false;
+    document.getElementById('t-slug').value = '';
+    document.getElementById('t-name').value = '';
+    document.getElementById('t-desc').value = '';
+    document.getElementById('t-actions').value = JSON.stringify({ alarm: [], snooze: [], maximum: [], clear: [] }, null, 2);
+    document.querySelectorAll('#t-param-bits input').forEach(cb => cb.checked = [1, 2, 4, 512, 2048, 8192].includes(Number(cb.dataset.bit)));
+    document.getElementById('task-modal').showModal();
+  } else {
+    document.getElementById('provider-modal-title').textContent = 'New Action Provider';
+    document.getElementById('p-slug').disabled = false;
+    document.getElementById('p-slug').value = '';
+    document.getElementById('p-name').value = '';
+    document.getElementById('p-url').value = '';
+    document.getElementById('p-host').value = '';
+    document.getElementById('p-port').value = '';
+    document.getElementById('p-apikey').value = '';
+    document.getElementById('p-userkey').value = '';
+    document.getElementById('provider-modal').showModal();
+  }
+}
+
+async function editTask(slug) {
+  const t = await api(`/api/tasks/${slug}/`);
+  editingSlug = slug;
+  document.getElementById('task-modal-title').textContent = `Edit Task: ${slug}`;
+  document.getElementById('t-slug').value = t.slug;
+  document.getElementById('t-slug').disabled = true;
+  document.getElementById('t-name').value = t.friendly_name;
+  document.getElementById('t-desc').value = t.description || '';
+  const pmask = (t.json_bitmasks && t.json_bitmasks.snooze_params) || 0;
+  document.querySelectorAll('#t-param-bits input').forEach(cb => cb.checked = Boolean(pmask & Number(cb.dataset.bit)));
+  const st = (t.json_bitmasks && t.json_bitmasks.snooze_time) || 0;
+  const nagRaw = (st >> 1) & 0x0F;
+  document.getElementById('t-nag-min').value = (st & 1) ? nagRaw * 10 : 0;
+  document.getElementById('t-max-snooze').value = (st >> 5) & 0x0F;
+  const stages = (t.signaling_meta && t.signaling_meta.stages) || {};
+  document.getElementById('t-blink-alarm').value = (stages.alarm && stages.alarm.blink_amount) ?? 3;
+  document.getElementById('t-blink-max').value = (stages.maximum && stages.maximum.blink_amount) ?? 6;
+  const themes = (t.signaling_meta && t.signaling_meta.themes) || {};
+  document.getElementById('t-dark-fg').value = rgbToHex(themes.dark?.fg, '#6e96ff');
+  document.getElementById('t-dark-bg').value = rgbToHex(themes.dark?.bg, '#000a5f');
+  document.getElementById('t-hmi-fg').value = rgbToHex(themes['hmi-led']?.fg, '#ff8c14');
+  document.getElementById('t-hmi-bg').value = rgbToHex(themes['hmi-led']?.bg, '#1a0900');
+  document.getElementById('t-actions').value = JSON.stringify(t.trigger_actions || {}, null, 2);
+  document.getElementById('task-modal').showModal();
+}
+
+async function saveTask(e) {
+  e.preventDefault();
+  try {
+    let pmask = 0;
+    document.querySelectorAll('#t-param-bits input:checked').forEach(cb => pmask |= Number(cb.dataset.bit));
+    const nagMin = Math.min(150, Math.max(0, Number(document.getElementById('t-nag-min').value || 0)));
+    const maxSnz = Math.min(15, Math.max(0, Number(document.getElementById('t-max-snooze').value || 0)));
+    const st = (nagMin > 0 ? (1 | ((Math.round(nagMin / 10) & 0x0F) << 1)) : 0) | ((maxSnz & 0x0F) << 5) | 512 | (24 << 10);
+
+    const payload = {
+      slug: document.getElementById('t-slug').value.trim(),
+      friendly_name: document.getElementById('t-name').value.trim(),
+      description: document.getElementById('t-desc').value.trim(),
+      json_bitmasks: { snooze_params: pmask, snooze_time: st },
+      signaling_meta: {
+        themes: {
+          dark: { fg: hexToRgb(document.getElementById('t-dark-fg').value), bg: hexToRgb(document.getElementById('t-dark-bg').value) },
+          'hmi-led': { fg: hexToRgb(document.getElementById('t-hmi-fg').value), bg: hexToRgb(document.getElementById('t-hmi-bg').value) }
+        },
+        stages: {
+          alarm: { blink_ms: 600, blink_amount: Number(document.getElementById('t-blink-alarm').value), restore_previous: true },
+          maximum: { blink_ms: 450, blink_amount: Number(document.getElementById('t-blink-max').value), restore_previous: true }
+        }
+      },
+      trigger_actions: JSON.parse(document.getElementById('t-actions').value || '{}')
+    };
+
+    if (editingSlug) await api(`/api/tasks/${editingSlug}/`, 'PATCH', payload);
+    else await api('/api/tasks/', 'POST', payload);
+    document.getElementById('task-modal').close();
+    toast('Task saved');
+    loadTasks();
+  } catch (err) { toast(err.message); }
+}
+
+async function cloneTask(sourceSlug) {
+  const newSlug = prompt(`New slug to clone "${sourceSlug}" into:`);
+  if (!newSlug) return;
+  try {
+    await api('/api/tasks/', 'POST', { slug: newSlug.trim(), friendly_name: newSlug.trim(), clone_from: sourceSlug });
+    toast(`Cloned ${sourceSlug} -> ${newSlug}`);
+    loadTasks();
+  } catch (err) { toast(err.message); }
+}
+
+async function editProvider(slug) {
+  const p = await api(`/api/actions/${slug}/`);
+  editingSlug = slug;
+  document.getElementById('provider-modal-title').textContent = `Edit Provider: ${slug}`;
+  document.getElementById('p-slug').value = p.slug;
+  document.getElementById('p-slug').disabled = true;
+  document.getElementById('p-name').value = p.friendly_name;
+  document.getElementById('p-driver').value = p.driver;
+  document.getElementById('p-auth').value = p.auth_type;
+  document.getElementById('p-url').value = p.base_url || '';
+  document.getElementById('p-host').value = p.host || '';
+  document.getElementById('p-port').value = p.port || '';
+  document.getElementById('p-apikey').value = p.api_key || '';
+  document.getElementById('p-userkey').value = p.user_key || '';
+  document.getElementById('p-extra').value = JSON.stringify(p.extra_config || {}, null, 2);
+  document.getElementById('provider-modal').showModal();
+}
+
+async function saveProvider(e) {
+  e.preventDefault();
+  try {
+    const payload = {
+      slug: document.getElementById('p-slug').value.trim(),
+      friendly_name: document.getElementById('p-name').value.trim(),
+      driver: document.getElementById('p-driver').value,
+      auth_type: document.getElementById('p-auth').value,
+      base_url: document.getElementById('p-url').value.trim(),
+      host: document.getElementById('p-host').value.trim(),
+      port: document.getElementById('p-port').value ? Number(document.getElementById('p-port').value) : null,
+      api_key: document.getElementById('p-apikey').value,
+      user_key: document.getElementById('p-userkey').value,
+      extra_config: JSON.parse(document.getElementById('p-extra').value || '{}')
+    };
+    if (editingSlug) await api(`/api/actions/${editingSlug}/`, 'PATCH', payload);
+    else await api('/api/actions/', 'POST', payload);
+    document.getElementById('provider-modal').close();
+    toast('Provider saved');
+    loadProviders();
+  } catch (err) { toast(err.message); }
+}
+
+async function toggleLock(ns, slug, locked) {
+  try {
+    await api(`/api/${ns}/${slug}/lock/`, 'POST', { locked, by: 'web-ui' });
+    toast(`${slug} ${locked ? 'locked' : 'unlocked'}`);
+    ns === 'tasks' ? loadTasks() : loadProviders();
+  } catch (err) { toast(err.message); }
+}
+
+async function eraseItem(ns, slug) {
+  if (!confirm(`Soft-erase stats/logs/history for "${slug}"? Configuration will stay intact.`)) return;
+  try {
+    await api(`/api/${ns}/${slug}/erase/`, 'POST', {});
+    toast(`Erased runtime data for ${slug}`);
+    ns === 'tasks' ? loadTasks() : loadProviders();
+  } catch (err) { toast(err.message); }
+}
+
+async function deleteItem(ns, slug) {
+  const typed = prompt(`Type "${slug}" to permanently delete this record:`);
+  if (typed !== slug) return;
+  try {
+    await api(`/api/${ns}/${slug}/`, 'DELETE');
+    toast(`Deleted ${slug}`);
+    ns === 'tasks' ? loadTasks() : loadProviders();
+  } catch (err) { toast(err.message); }
+}
+
+buildBitCheckboxes();
+loadTasks();
+</script>
+</body>
+</html>

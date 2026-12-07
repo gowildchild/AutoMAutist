@@ -13,7 +13,7 @@
 #               Copyright (c)2009-2026 by Gunther Voet, All Rights Reserved
 ############################################################## #  #   #  *  .
 # Released under strict Non-Commercial Open-Source License Terms.
-from django.urls import path
+from django.urls import path, include
 from core.views import home_dashboard, domotica_dashboard, mount_new_policy_token
 from core.domotica.views import execute_token_auth_endpoint
 from core.mood import views as mood_views
@@ -48,6 +48,8 @@ urlpatterns = [
     # ==========================================================
     # The primary landing grid console pane (Home Assistant Ingress entry)
     # path('', views.admin_dashboard, name='admin-dashboard'),
+    path('', include('core.actions.urls')),
+    path('', include('core.tasks.urls')),
     path('', home_dashboard, name='admin-dashboard'),
     path('domotica/', domotica_dashboard, name='domotica-dashboard'),
     path('domotica', domotica_dashboard, name='domotica-dashboard-no-slash'),

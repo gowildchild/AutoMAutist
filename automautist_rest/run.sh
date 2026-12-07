@@ -124,7 +124,7 @@ LAST_VER=$(cat "$VERSION_STAMP" 2>/dev/null || echo "")
 
 if [ "$RUNTIME_MODE" = "HA-DEV" ] || [ "$ADDON_VERSION" != "$LAST_VER" ]; then
     echo "[AutoMAutist:DB] Make Migrations Database v${LAST_VER:-none} -> v${ADDON_VERSION} - ${RUNTIME_MODE}.."
-    python3 /app/manage.py makemigrations core domotica assist mood --noinput
+    python3 /app/manage.py makemigrations core domotica assist mood actions tasks --noinput
     echo "$ADDON_VERSION" > "$VERSION_STAMP"
 fi
 
@@ -138,4 +138,6 @@ echo " License: PolyForm Noncommercial 1.0.0 (Non-Commercial Use Only)"
 echo " Source:  https://github.com/gowildchild/AutoMAutist"
 echo "============================================================================"
 echo "[AutoMAutist:RUN] Running Web Application on Port ${INGRESS_PORT} | Host Port ${HOST_PORT}"
+echo "[AutoMAutist:WORKER] Starting background task nag/escalation worker..."
+python3 /app/manage.py process_task_nags --loop --interval 10 &
 exec gunicorn core.wsgi:application --chdir /app --bind "0.0.0.0:${INGRESS_PORT}" --workers 2 --threads 2 --timeout 60 --preload

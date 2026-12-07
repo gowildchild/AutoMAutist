@@ -21,6 +21,23 @@ def ingest_mood_telemetry(request):
     Minimal footprint ingestion endpoint for ESPHome/Home Assistant or local widgets.
     Stores mood, reason_summary, color, and bitmasks, returning current + last 10 entries.
     """
+    if request.method == 'GET':
+        entity_id = request.GET.get('entity_id', 'user.primary')
+        ctrl, _ = SystemControlState.objects.get_or_create(entity_id=entity_id)
+        profile = MentalStateProfile.objects.filter(state_mask=ctrl.active_mood_mask).first()
+        return JsonResponse({
+            'entity_id': ctrl.entity_id,
+            'mood_mask': ctrl.active_mood_mask,
+            'mood_label': ctrl.active_mood_label,
+            'color_hex': ctrl.active_color_hex,
+            'emotional_mood': ctrl.active_emotional_mood,
+            'reason_summary': ctrl.active_reason,
+            'cast_assist_enabled': ctrl.cast_assist_enabled,
+            'domotica_enabled': ctrl.domotica_enabled,
+            'overrides': profile.environmental_overrides if profile else {},
+            'updated_at': ctrl.updated_at.isoformat(),
+        })
+
     if request.method == 'POST':
         try:
             body = json.loads(request.body) if request.body else {}

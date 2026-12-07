@@ -146,3 +146,25 @@
 ## 0.1.14-milestone
 
 - Milestone 2 has the assist cards finished, mood selection and registration
+
+## 0.1.15-tasks
+
+- Added tasks and actions
+
+## 0.1.18-actions
+
+- Added tasks and actions to repo
+- Mood can be synced with Home Assistant now
+- Added providers support for actions
+
+## 0.1.19-actions
+
+- Fixed snooze function (I hope)
+
+## 0.1.20-hooks
+
+- Now supports MQTT, REST, Webhooks and Pushover out of the box!
+- Highly customizable and should be fully customizable soon, so anyone can use it.
+- Added hooks for custom tags, custom values, processing and token processing
+- Soon the mood will be possible to be read/changed/tracked through Home Assistant
+- Almost at milestone 2

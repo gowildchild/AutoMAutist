@@ -65,10 +65,13 @@ ENCRYPTION_SALT = (
     or os.environ.get('SUPERVISOR_ENCRYPTION_SALT')
     or 'django-insecure-fallback-salt-key-AutoMAutist-2026'
 )
+
+# Allow custom template slugs with Jinja2
+CUSTOM_TEMPLATE_SLUGS = CUSTOM_CONF.get('template_slugs', {}) if isinstance(CUSTOM_CONF.get('template_slugs'), dict) else {}
 DEBUG = bool(CUSTOM_CONF.get('debug', os.environ.get('SUPERVISOR_DEBUG', 'False') == 'True'))
 
 RUNTIME_MODE = os.environ.get('AUTOMAUTIST_RUNTIME_MODE', 'STANDALONE')
-APP_VERSION = os.environ.get('AUTOMAUTIST_VERSION', '0.1.12-dashboard')
+APP_VERSION = os.environ.get('AUTOMAUTIST_VERSION', '0.1.20-hooks')
 
 # Allow Django to accept requests forwarded via Home Assistant Ingress & direct LAN IP
 ALLOWED_HOSTS = CUSTOM_CONF.get('allowed_hosts', ['*'])
@@ -115,11 +118,16 @@ INSTALLED_APPS = [
     'core.mood.apps.MoodConfig',
     'core.assist.apps.AssistConfig',
     'core.domotica.apps.DomoticaConfig',
+    'core.actions.apps.ActionsConfig',
+    'core.tasks.apps.TasksConfig',
 ]
+
+# Add core.middleware.ApiRequestAuditMiddleware to MIDDLEWARE to have full auditing.
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'core.views.HomeAssistantIngressMiddleware',
+    'core.middleware.ApiRequestAuditMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
