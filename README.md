@@ -1,6 +1,8 @@
 This is a project which started as a prototype to check if it would work to use automations to add quality of life for a person with Autism and ADHD. It's already in its running stable for almost 15 years through the use of various programming languages, to finally end up at Python and Home Assistant. 
 <img width="72" height="72" alt="automautist" align="right" src="https://github.com/user-attachments/assets/bab4c89c-8a11-4716-8d9d-a42f048a8870" /> Neurodivergent digital assistant, emergency support card, and Home Assistant add-on. 
 
+[![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fgowildchild%2FAutoMAutist)
+
 ## Get [AutoMAutist](https://github.com/gowildchild/AutoMAutist/) as stand-alone tool and Home Assistant add-on! 
 ## More images of the prototypes can be viewed at [my blog](https://autiboi.be/2026/11/14/automautist-digital-auti-coach-pre-release/)
 

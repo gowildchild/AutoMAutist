@@ -168,3 +168,7 @@
 - Added hooks for custom tags, custom values, processing and token processing
 - Soon the mood will be possible to be read/changed/tracked through Home Assistant
 - Almost at milestone 2
+
+## 0.1.21-milestone
+
+- Milestone-2
