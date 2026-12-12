@@ -18,18 +18,18 @@ import json
 import ipaddress
 from django.conf import settings
 from datetime import timedelta
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from core.actions.auth import authorize_endpoint as _authorize, is_trusted_browser_or_ingress
-from core.actions.models import EndpointAccessPolicy
+from core.actions.models import EndpointAccessPolicy, ActionExecutionLog
 from core.actions.providers import execute_action_list
-from core.tasks.bitmasks import SnoozeTokenData, TaskSnoozeParameters, TaskSnoozeTime
-from core.tasks.models import Task, TaskRun
-
+from core.tasks.bitmasks import SnoozeTokenData, TaskSnoozeParameters, TaskSnoozeTime, format_human_duration
+from core.tasks.models import Task, TaskRun, TaskParameterPreset
+from core.models import ApiAuditLog
 
 
 @require_http_methods(["GET"])
@@ -424,3 +424,313 @@ def task_erase(request, slug: str):
     t.json_meta = {}
     t.save(update_fields=["is_active", "amount", "last_queried", "json_queries", "json_meta", "updated_at"])
     return JsonResponse({"erased": slug, "deleted_runs": deleted_runs})
+
+def public_confirm_2fa_view(request, run_uuid):
+    """Public/caregiver mobile-friendly 2FA & 3FA confirmation page (/tasks/confirm/<run_uuid>/)."""
+    run = get_object_or_404(TaskRun.objects.select_related("task"), run_uuid=run_uuid)
+    task = run.task
+    bm = task.json_bitmasks or {}
+    params = TaskSnoozeParameters(int(bm.get("snooze_params", 0)))
+    meta = task.alert_meta or {}
+
+    requires_3fa = bool(params & TaskSnoozeParameters.ALERT_REQUIRES_3FA)
+    open_sec = run.open_duration_seconds if run.ended_at else max(0, int((timezone.now() - run.started_at).total_seconds()))
+    context = {
+        "task": task,
+        "run": run,
+        "requires_3fa": requires_3fa,
+        "open_duration": format_human_duration(open_sec),
+        "error_msg": "",
+        "result_data": None,
+    }
+
+    if request.method == "POST" and run.state not in (TaskRun.STATE_ACKED, TaskRun.STATE_CLOSED):
+        code = request.POST.get("challenge_code", "").strip()
+        code_3fa = request.POST.get("third_factor_code", "").strip()
+        expected_code = str(meta.get("challenge_code", "")).strip()
+        expected_3fa = str(meta.get("third_factor_code", "")).strip()
+
+        if expected_code and code != expected_code:
+            context["error_msg"] = "Invalid 2FA confirmation code."
+        elif requires_3fa and expected_3fa and code_3fa != expected_3fa:
+            context["error_msg"] = "Invalid 3FA caregiver/secondary verification code."
+        else:
+            now = timezone.now()
+            run.state = TaskRun.STATE_ACKED
+            run.ended_at = now
+            run.next_nag_at = None
+            run.open_duration_seconds = int((now - run.started_at).total_seconds())
+            run.audit_log.append({
+                "event": "public_2fa_confirmed",
+                "requires_3fa": requires_3fa,
+                "ts": now.isoformat(),
+            })
+            run.save()
+            _sync_task_active_flag(task)
+            human_dur = format_human_duration(run.open_duration_seconds)
+            execute_action_list(task.trigger_actions.get("clear", []), {
+                "slug": task.slug,
+                "friendly_name": task.friendly_name,
+                "run_uuid": str(run.run_uuid),
+                "token": run.snooze_token,
+                "open_duration_seconds": run.open_duration_seconds,
+                "human_duration": human_dur,
+            })
+            context["result_data"] = {
+                "message": "Task has been verified and cleared.",
+                "human_duration": human_dur,
+            }
+
+    return render(request, "tasks/confirm_2fa.html", context)
+
+@require_http_methods(["GET"])
+def task_active_alerts(request):
+    """Returns currently open/active TaskRuns for the UI alert banner and Home Assistant integration."""
+    active_states = [
+#        TaskRun.STATE_OPEN,
+        TaskRun.STATE_ACTIVE,
+        TaskRun.STATE_SNOOZED,
+        TaskRun.STATE_SUPERSNOOZED,
+        TaskRun.STATE_MAXIMUM,
+#        TaskRun.STATE_SECONDARY,
+    ]
+    runs = (
+        TaskRun.objects.select_related("task")
+        .filter(state__in=active_states)
+        .order_by("-started_at")
+    )
+    now = timezone.now()
+    alerts = []
+    for r in runs:
+        t = r.task
+        bm = t.json_bitmasks or {}
+        params = TaskSnoozeParameters(int(bm.get("snooze_params", 0)))
+        open_sec = max(0, int((now - r.started_at).total_seconds()))
+        alerts.append({
+            "run_uuid": str(r.run_uuid),
+            "slug": t.slug,
+            "friendly_name": t.friendly_name,
+            "description": t.description,
+            "state": r.state,
+            "stage": r.stage,
+            "snooze_token": r.snooze_token,
+            "snooze_count": r.snooze_count,
+            "super_snooze_count": r.super_snooze_count,
+            "nag_count": r.nag_count,
+            "open_duration_seconds": open_sec,
+            "human_duration": format_human_duration(open_sec),
+            "snooze_allowed": bool(params & TaskSnoozeParameters.SNOOZE_ALLOWED),
+            "supersnooze_allowed": bool(params & TaskSnoozeParameters.SNOOZE_SUPER),
+            "requires_2fa": bool(params & TaskSnoozeParameters.ALERT_REQUIRES_2FA),
+            "requires_3fa": bool(params & TaskSnoozeParameters.ALERT_REQUIRES_3FA),
+            "clear_ack": bool(params & TaskSnoozeParameters.ALERT_CLEAR_ACK),
+            "retire_ack": bool(params & TaskSnoozeParameters.ALERT_RETIRE_ACK),
+            "clear_confirm": bool(params & TaskSnoozeParameters.ALERT_CLEAR_CONFIRM),
+        })
+    return JsonResponse({"alerts": alerts})
+
+@require_http_methods(["GET"])
+def task_presets_export(request):
+    """Exports all configured TaskDefinitions (and optional ActionProviders) as portable JSON."""
+    if not is_trusted_browser_or_ingress(request):
+        return JsonResponse({"error": "Trusted UI/Ingress session required"}, status=403)
+
+    tasks_out = []
+    for t in TaskDefinition.objects.all().order_by("slug"):
+        tasks_out.append({
+            "slug": t.slug,
+            "friendly_name": t.friendly_name,
+            "description": t.description,
+            "is_enabled": t.is_enabled,
+            "is_locked": t.is_locked,
+            "locked_by": t.locked_by,
+            "snooze_interval_seconds": t.snooze_interval_seconds,
+            "max_snooze_count": t.max_snooze_count,
+            "secondary_interval_seconds": t.secondary_interval_seconds,
+            "max_secondary_count": t.max_secondary_count,
+            "json_bitmasks": t.json_bitmasks,
+            "alert_meta": t.alert_meta,
+            "custom_params": t.custom_params,
+            "trigger_actions": t.trigger_actions,
+        })
+
+    return JsonResponse({
+        "format": "automautist-task-presets-v1",
+        "exported_at": timezone.now().isoformat(),
+        "count": len(tasks_out),
+        "tasks": tasks_out,
+    })
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def task_presets_import(request):
+    """Imports or updates TaskDefinitions from a JSON preset payload (respecting locked tasks)."""
+    if not is_trusted_browser_or_ingress(request):
+        return JsonResponse({"error": "Trusted UI/Ingress session required"}, status=403)
+
+    try:
+        body = json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON payload"}, status=400)
+
+    items = body.get("tasks") if isinstance(body, dict) else body
+    if not isinstance(items, list):
+        return JsonResponse({"error": "Expected a list under 'tasks'"}, status=400)
+
+    created, updated, skipped_locked = 0, 0, []
+    updatable_fields = (
+        "friendly_name",
+        "description",
+        "is_enabled",
+        "snooze_interval_seconds",
+        "max_snooze_count",
+        "secondary_interval_seconds",
+        "max_secondary_count",
+        "json_bitmasks",
+        "alert_meta",
+        "custom_params",
+        "trigger_actions",
+    )
+
+    for entry in items:
+        if not isinstance(entry, dict) or not entry.get("slug"):
+            continue
+        slug = str(entry["slug"]).strip()
+        existing = TaskDefinition.objects.filter(slug=slug).first()
+        if existing:
+            if existing.is_locked:
+                skipped_locked.append(slug)
+                continue
+            for field in updatable_fields:
+                if field in entry:
+                    setattr(existing, field, entry[field])
+            existing.save()
+            updated += 1
+        else:
+            kwargs = {
+                "slug": slug,
+                "friendly_name": entry.get("friendly_name", slug),
+            }
+            for field in updatable_fields:
+                if field in entry and field != "friendly_name":
+                    kwargs[field] = entry[field]
+            TaskDefinition.objects.create(**kwargs)
+            created += 1
+
+    return JsonResponse({
+        "status": "ok",
+        "created": created,
+        "updated": updated,
+        "skipped_locked": skipped_locked,
+    })
+
+@require_http_methods(["GET"])
+def task_audit_logs(request):
+    """Returns recent TaskRun audit events and ApiFailureLog entries for /ui/tasks/."""
+    if not is_trusted_browser_or_ingress(request):
+        return JsonResponse({"error": "Trusted UI/Ingress session required"}, status=403)
+
+    limit = min(int(request.GET.get("limit", 50)), 200)
+    runs_out = []
+    for r in TaskRun.objects.select_related("task").order_by("-started_at")[:limit]:
+        runs_out.append({
+            "run_uuid": str(r.run_uuid),
+            "slug": r.task.slug,
+            "friendly_name": r.task.friendly_name,
+            "state": r.state,
+            "stage": r.stage,
+            "started_at": r.started_at.isoformat() if r.started_at else None,
+            "ended_at": r.ended_at.isoformat() if r.ended_at else None,
+            "snooze_count": r.snooze_count,
+            "super_snooze_count": r.super_snooze_count,
+            "nag_count": r.nag_count,
+            "audit_log": r.audit_log or [],
+        })
+
+    failures_out = []
+    try:
+        from core.models import ApiFailureLog
+        for f in ApiFailureLog.objects.order_by("-timestamp")[:limit]:
+            failures_out.append({
+                "id": f.id,
+                "timestamp": f.timestamp.isoformat() if f.timestamp else None,
+                "method": f.method,
+                "path": f.path,
+                "status_code": f.status_code,
+                "client_ip": f.client_ip,
+                "reason": f.reason,
+                "detail": f.detail,
+            })
+    except Exception:
+        pass
+
+    return JsonResponse({
+        "runs": runs_out,
+        "failures": failures_out,
+    })
+
+@csrf_exempt
+@require_http_methods(["POST"])
+def task_supersnooze(request, run_uuid):
+    """Extended pause (SNOOZE_SUPER) on an active TaskRun (/api/tasks/supersnooze/<run_uuid>/)."""
+    run = get_object_or_404(TaskRun.objects.select_related("task"), run_uuid=run_uuid)
+    task = run.task
+    if not _authorize_task_request(request, task, "tasks:snooze"):
+        return JsonResponse({"error": "Unauthorized"}, status=401)
+
+    if run.state in (TaskRun.STATE_ACKED, TaskRun.STATE_CLOSED):
+        return JsonResponse({"error": "Task is already closed", "state": run.state}, status=409)
+
+    bm = task.json_bitmasks or {}
+    params = TaskSnoozeParameters(int(bm.get("snooze_params", 0)))
+    if not (params & TaskSnoozeParameters.SNOOZE_SUPER):
+        return JsonResponse({"error": "SuperSnooze not enabled on this task"}, status=403)
+
+    try:
+        body = json.loads(request.body or "{}")
+    except json.JSONDecodeError:
+        body = {}
+
+    meta = task.alert_meta or {}
+    ss_cfg = meta.get("supersnooze") if isinstance(meta.get("supersnooze"), dict) else {}
+    minutes = int(body.get("minutes") or ss_cfg.get("minutes") or 120)
+    minutes = max(1, min(minutes, 1440))
+
+    now = timezone.now()
+    run.state = TaskRun.STATE_SUPERSNOOZED
+    run.stage = "supersnooze"
+    run.super_snooze_count += 1
+    run.next_nag_at = now + timedelta(minutes=minutes)
+    run.audit_log.append({
+        "event": "supersnoozed",
+        "minutes": minutes,
+        "super_snooze_count": run.super_snooze_count,
+        "ts": now.isoformat(),
+    })
+    run.save()
+
+    open_sec = max(0, int((now - run.started_at).total_seconds()))
+    human_dur = format_human_duration(open_sec)
+    execute_action_list(task.trigger_actions.get("supersnooze", []), {
+        "slug": task.slug,
+        "friendly_name": task.friendly_name,
+        "run_uuid": str(run.run_uuid),
+        "token": run.snooze_token,
+        "stage": run.stage,
+        "snooze_count": run.snooze_count,
+        "super_snooze_count": run.super_snooze_count,
+        "nag_count": run.nag_count,
+        "open_duration_seconds": open_sec,
+        "human_duration": human_dur,
+        "supersnooze_minutes": minutes,
+    })
+
+    return JsonResponse({
+        "status": "supersnoozed",
+        "run_uuid": str(run.run_uuid),
+        "state": run.state,
+        "super_snooze_count": run.super_snooze_count,
+        "minutes": minutes,
+        "next_nag_at": run.next_nag_at.isoformat(),
+    })

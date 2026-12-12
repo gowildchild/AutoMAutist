@@ -1,3 +1,19 @@
+#################### ########### ######## ####### ####### ###### ## * ..
+####### AutoMAutist - Digital Autism Assistant, Coach and Caretaker       d..
+######       .                                                        *  d8..
+##### e            d8 *            e    e  .   e        +   8   ,e  d8   d8 *
+#### d8b   88__88_d88__ e88~-_    d8b  d8b    d8b__ 88 ____d8____"_d88 __d8__
+### /Y88b  88  88 888  d888   i  d888bdY88b  /Y8b   88  88 88   88 C8    88 .
+## /  Y88b 88  88 888  8888   | / Y88Y Y888b/  Y8b  88  88 88   88 Y8b   88 *
+# /____Y88b88  88 888  Y888   '/   YY   Y8b/____Y8b 88  88 88   88  88D  88 .
+#/      Y88"8_-88 "88_/ "88_-~/      *   Y/8b    \Yb"8_-88 "8_/ 8\_8P   "8_/
+#        \        +          /           /.......
+#
+#        +                       https://github.com/gowildchild/AutoMAutist
+#               Copyright (c)2009-2026 by Gunther Voet, All Rights Reserved
+############################################################## #  #   #  *  .
+# Released under strict Non-Commercial Open-Source License Terms.
+# tasks/management/commands/process_task_nags.py
 import time
 from datetime import timedelta
 from django.core.management.base import BaseCommand
@@ -5,7 +21,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.actions.providers import execute_action_list
-from core.tasks.bitmasks import SnoozeTokenData, TaskSnoozeParameters, TaskSnoozeTime
+from core.tasks.bitmasks import SnoozeTokenData, TaskSnoozeParameters, TaskSnoozeTime, format_human_duration
 from core.tasks.models import TaskRun
 
 
@@ -34,7 +50,12 @@ class Command(BaseCommand):
     def tick(self) -> int:
         now = timezone.now()
         due_runs = TaskRun.objects.select_related("task").filter(
-            state__in=[TaskRun.STATE_ACTIVE, TaskRun.STATE_SNOOZED, TaskRun.STATE_MAXIMUM],
+            state__in=[
+                TaskRun.STATE_ACTIVE,
+                TaskRun.STATE_SNOOZED,
+                TaskRun.STATE_SUPERSNOOZED,
+                TaskRun.STATE_MAXIMUM,
+            ],
             next_nag_at__isnull=False,
             next_nag_at__lte=now,
         )
@@ -50,6 +71,7 @@ class Command(BaseCommand):
     def _process_single_run(self, run: TaskRun, now) -> None:
         task = run.task
         bm = task.json_bitmasks or {}
+        meta = task.alert_meta or {}
         params = TaskSnoozeParameters(int(bm.get("snooze_params", 0)))
         st = TaskSnoozeTime(int(bm.get("snooze_time", 0)))
 
@@ -68,11 +90,26 @@ class Command(BaseCommand):
                 "friendly_name": task.friendly_name,
                 "run_uuid": str(run.run_uuid),
                 "token": run.snooze_token,
+                "open_duration_seconds": run.open_duration_seconds,
+                "human_duration": format_human_duration(run.open_duration_seconds),
             })
             return
 
-        # 2. Check if automatic re-warning or continuous nagging is enabled
-        if not (params & (TaskSnoozeParameters.SNOOZE_AUTOMATIC | TaskSnoozeParameters.SNOOZE_NAG | TaskSnoozeParameters.SNOOZE_MAXIMUM)):
+        # 1b. If ALERT_CLEAR_ACK silenced the bell, keep run open silently until completed
+        if run.alert_acked:
+            run.next_nag_at = None
+            run.save(update_fields=["next_nag_at"])
+            return
+
+        # 1c. If waking up from STATE_SUPERSNOOZED, transition back to STATE_ACTIVE/SNOOZED
+        woke_from_supersnooze = run.state == TaskRun.STATE_SUPERSNOOZED
+        if woke_from_supersnooze:
+            run.state = TaskRun.STATE_ACTIVE
+
+        # 2. Check if automatic re-warning or continuous nagging is enabled (or waking from SuperSnooze)
+        if not woke_from_supersnooze and not (
+            params & (TaskSnoozeParameters.SNOOZE_AUTOMATIC | TaskSnoozeParameters.SNOOZE_NAG | TaskSnoozeParameters.SNOOZE_MAXIMUM)
+        ):
             run.next_nag_at = None
             run.save(update_fields=["next_nag_at"])
             return
@@ -86,7 +123,6 @@ class Command(BaseCommand):
         if reached_max or run.state == TaskRun.STATE_MAXIMUM:
             run.state = TaskRun.STATE_MAXIMUM
             stage_key = "maximum"
-            # SNOOZE_MAXIMUM: nag every 10 minutes; ALERT_MAX_NAGGING: tighten to 5 minutes
             if params & TaskSnoozeParameters.ALERT_MAX_NAGGING:
                 next_delta = timedelta(minutes=5)
             elif params & TaskSnoozeParameters.SNOOZE_MAXIMUM:
@@ -100,7 +136,7 @@ class Command(BaseCommand):
 
         run.next_nag_at = now + next_delta
 
-        # 4. Refresh timestamps inside the bit-packed snooze_token
+        # 4. Refresh timestamps inside the bit-packed snooze_token & wrap delivered_nibble 1..15
         tok_data = SnoozeTokenData.decode(run.snooze_token)
         tok_data.last_alert_ts = int(now.timestamp())
 
@@ -109,16 +145,22 @@ class Command(BaseCommand):
         tok_data.delivered_nibble = (tok_data.delivered_nibble % 15) + 1
         run.snooze_token = tok_data.encode()
 
-        open_minutes = max(1, int((now - run.started_at).total_seconds() // 60))
+        open_sec = max(0, int((now - run.started_at).total_seconds()))
+        open_minutes = max(1, open_sec // 60)
         stage_sig = (task.signaling_meta.get("stages") or {}).get(stage_key, {})
         ctx = {
             "slug": task.slug,
             "friendly_name": task.friendly_name,
+            "description": task.description,
             "run_uuid": str(run.run_uuid),
             "token": run.snooze_token,
+            "stage": stage_key,
+            "params": meta,
             "snooze_count": run.snooze_count,
+            "super_snooze_count": run.super_snooze_count,
             "nag_count": run.nag_count,
             "open_minutes": open_minutes,
+            "human_duration": format_human_duration(open_sec),
             "blink_ms": stage_sig.get("blink_ms", 500),
             "blink_amount": stage_sig.get("blink_amount", 6 if stage_key == "maximum" else 1),
             "bulb_rgb": stage_sig.get("bulb_rgb", [255, 40, 0]),
@@ -127,13 +169,23 @@ class Command(BaseCommand):
         # 5. Execute stage actions (snooze or maximum)
         results = execute_action_list(task.trigger_actions.get(stage_key, []), ctx)
 
-        # 6. Escalate to secondary recipient (e.g. caregiver) once when maximum is hit
+        # 6. Multi-step or single-shot secondary recipient escalation when maximum is hit
         if reached_max and (params & TaskSnoozeParameters.ALERT_MAX_SECONDARY):
-            already_escalated = any(e.get("event") == "secondary_escalated" for e in run.audit_log)
-            if not already_escalated:
-                sec_results = execute_action_list(task.trigger_actions.get("secondary", []), ctx)
-                results.extend(sec_results)
-                run.audit_log.append({"event": "secondary_escalated", "ts": now.isoformat()})
+            secondary_actions = task.trigger_actions.get("secondary", [])
+            if secondary_actions:
+                step_idx = run.escalation_step
+                # If secondary_actions has multiple entries, escalate step-by-step on subsequent maximum ticks
+                if step_idx < len(secondary_actions):
+                    spec = secondary_actions[step_idx]
+                    sec_res = execute_action_list([spec], {**ctx, "escalation_step": step_idx + 1})
+                    results.extend(sec_res)
+                    run.escalation_step = step_idx + 1
+                    run.audit_log.append({
+                        "event": "secondary_escalated",
+                        "step": run.escalation_step,
+                        "provider": spec.get("provider"),
+                        "ts": now.isoformat(),
+                    })
 
         # 7. If delivery failed and ALERT_DELIVERY_ERR is set, notify secondary fallback
         if (params & TaskSnoozeParameters.ALERT_DELIVERY_ERR) and any(not r.get("success") for r in results):
@@ -154,7 +206,12 @@ class Command(BaseCommand):
     def _sync_task_active_flag(task) -> None:
         still_open = TaskRun.objects.filter(
             task=task,
-            state__in=[TaskRun.STATE_ACTIVE, TaskRun.STATE_SNOOZED, TaskRun.STATE_MAXIMUM],
+            state__in=[
+                TaskRun.STATE_ACTIVE,
+                TaskRun.STATE_SNOOZED,
+                TaskRun.STATE_SUPERSNOOZED,
+                TaskRun.STATE_MAXIMUM,
+            ],
         ).exists()
         if not still_open and task.is_active:
             task.is_active = False

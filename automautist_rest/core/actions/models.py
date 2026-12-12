@@ -48,7 +48,7 @@ class ActionProvider(models.Model):
     is_enabled = models.BooleanField(default=True)
 
     # Universal connection & credential fields
-    base_url = models.CharField(max_length=512, blank=True)          # e.g. "https://pushover.net" or "http://homeassistant.local:8123"
+    base_url = models.CharField(max_length=512, blank=True)          # e.g. "https://api.pushover.net" or "http://homeassistant.local:8123"
     host = models.CharField(max_length=255, blank=True)              # For MQTT/TCP brokers
     port = models.PositiveIntegerField(null=True, blank=True)
     auth_type = models.CharField(max_length=24, choices=AUTH_CHOICES, default=AUTH_NONE)
@@ -81,7 +81,7 @@ class EndpointAccessPolicy(models.Model):
     is_active = models.BooleanField(default=True)
     expires_at = models.DateTimeField(null=True, blank=True)
     allowed_asns = models.JSONField(default=list, blank=True)        # e.g. [6848, 12322]
-    allowed_cidrs = models.JSONField(default=list, blank=True)       # e.g. ["192.168.7.0/24", "10.0.0.0/8"]
+    allowed_cidrs = models.JSONField(default=list, blank=True)       # e.g. ["192.168.17.0/24", "10.0.0.0/8"]
     allowed_scopes = models.JSONField(default=list, blank=True)      # e.g. ["tasks:start", "tasks:ack", "actions:trigger"]
     created_at = models.DateTimeField(auto_now_add=True)
 

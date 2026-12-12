@@ -16,6 +16,9 @@
 
 import ipaddress
 import json
+from django.http import JsonResponse
+from django.views.decorators.http import require_http_methods
+from core.discovery import get_discovery_payload
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from django.utils.deprecation import MiddlewareMixin
@@ -31,6 +34,11 @@ from core.mood.models import (
 )
 from core.assist.engine import compile_auticoach_profile
 import re
+
+@require_http_methods(["GET"])
+def api_discovery_view(request):
+    """Unauthenticated LAN / integration handshake returning version, mode & capability URLs."""
+    return JsonResponse(get_discovery_payload(request))
 
 INGRESS_PREFIX_RE = re.compile(r'^(/api/hassio_ingress/[^/]+)')
 
@@ -62,7 +70,8 @@ def ingress_context(request):
     return {
         'ingress_prefix': getattr(request, 'ingress_prefix', ''),
         'runtime_mode': getattr(settings, 'RUNTIME_MODE', 'STANDALONE'),
-        'app_version': getattr(settings, 'APP_VERSION', '0.1.12-dashboard'),
+        'app_version': getattr(settings, 'APP_VERSION', '0.1.21-milestone'),
+        'ui_theme': getattr(settings, 'UI_THEME', 'auto'),
         'active_state_color': ctrl.active_color_hex if ctrl else '#198754',
         'active_state_label': ctrl.active_mood_label if ctrl else 'Fine',
     }

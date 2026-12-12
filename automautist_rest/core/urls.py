@@ -18,13 +18,15 @@ from core.views import home_dashboard, domotica_dashboard, mount_new_policy_toke
 from core.domotica.views import execute_token_auth_endpoint
 from core.mood import views as mood_views
 from core.assist import views as assist_views
-#from . import views
+from core.views import home_dashboard, domotica_dashboard, mount_new_policy_token, api_discovery_view
 
 urlpatterns = [
     # ==========================================================
     # 1. CORE BACKEND FAILOVER API ENDPOINTS
     # ==========================================================
     # This is the endpoint Home Assistant or external edge clients POST to
+    path('api/discovery', api_discovery_view, name='api-discovery-no-slash'),
+    path('api/discovery/', api_discovery_view, name='api-discovery'),
     #path('api/trigger', views.execute_token_auth_endpoint, name='api-token-trigger'),
     path('api/trigger', execute_token_auth_endpoint, name='api-token-trigger'),
     path('api/trigger/', execute_token_auth_endpoint, name='api-token-trigger-slash'),

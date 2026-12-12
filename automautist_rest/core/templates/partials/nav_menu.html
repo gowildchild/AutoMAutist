@@ -34,6 +34,13 @@
          style="{% if request.resolver_match.url_name != 'assist-card' and request.resolver_match.url_name != 'assist-card-no-slash' %}font-size: 0.78rem;{% endif %}">
         {% if request.resolver_match.url_name == 'assist-card' or request.resolver_match.url_name == 'assist-card-no-slash' %}🚨 Assist{% else %}Assist{% endif %}
       </a>
+
+      <button type="button" id="ama-theme-toggle" onclick="cycleAmaTheme()"
+              class="btn btn-sm btn-outline-light border-0 py-1 px-2 ms-1"
+              style="font-size: 0.78rem;" title="Switch Light / Dark / Auto theme">
+        🌓 Auto
+      </button>
+
     </div>
   </div>
 </nav>

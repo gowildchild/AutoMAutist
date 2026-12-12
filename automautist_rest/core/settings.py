@@ -13,7 +13,6 @@
 #               Copyright (c)2009-2026 by Gunther Voet, All Rights Reserved
 ############################################################## #  #   #  *  .
 # Released under strict Non-Commercial Open-Source License Terms.
-
 import os
 from pathlib import Path
 import json
@@ -67,11 +66,31 @@ ENCRYPTION_SALT = (
 )
 
 # Allow custom template slugs with Jinja2
-CUSTOM_TEMPLATE_SLUGS = CUSTOM_CONF.get('template_slugs', {}) if isinstance(CUSTOM_CONF.get('template_slugs'), dict) else {}
+UI_THEME = str(CUSTOM_CONF.get("ui_theme", "auto")).lower()
+if UI_THEME not in ("light", "dark", "auto"):
+    UI_THEME = "auto"
+
+CUSTOM_TEMPLATE_SLUGS = (
+    CUSTOM_CONF.get("template_slugs", {})
+    if isinstance(CUSTOM_CONF.get("template_slugs"), dict)
+    else {}
+)
+
 DEBUG = bool(CUSTOM_CONF.get('debug', os.environ.get('SUPERVISOR_DEBUG', 'False') == 'True'))
 
 RUNTIME_MODE = os.environ.get('AUTOMAUTIST_RUNTIME_MODE', 'STANDALONE')
-APP_VERSION = os.environ.get('AUTOMAUTIST_VERSION', '0.1.20-hooks')
+
+def _read_config_yaml_version() -> str:
+    cfg_path = BASE_DIR / "config.yaml"
+    if cfg_path.is_file():
+        for line in cfg_path.read_text(encoding="utf-8").splitlines():
+            if line.strip().startswith("version:"):
+                return line.split(":", 1)[1].strip().strip('"').strip("'")
+    return "standalone"
+
+
+_env_ver = os.environ.get("AUTOMAUTIST_VERSION", "")
+APP_VERSION = _env_ver if (_env_ver and _env_ver not in ("standalone", "unknown")) else _read_config_yaml_version()
 
 # Allow Django to accept requests forwarded via Home Assistant Ingress & direct LAN IP
 ALLOWED_HOSTS = CUSTOM_CONF.get('allowed_hosts', ['*'])
@@ -114,7 +133,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'core',
+    'core.apps.CoreConfig',
     'core.mood.apps.MoodConfig',
     'core.assist.apps.AssistConfig',
     'core.domotica.apps.DomoticaConfig',

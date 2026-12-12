@@ -130,6 +130,22 @@ fi
 
 echo "[AutoMAutist:DB] Migrating Django Database"
 python3 /app/manage.py migrate --noinput
+if [ -n "${SUPERVISOR_TOKEN:-}" ] && command -v curl >/dev/null 2>&1; then
+    echo "[AutoMAutist:DISCOVERY] Announcing service to Home Assistant Supervisor..."
+    ADDON_IP=$(hostname -i | awk '{print $1}')
+    curl -s -X POST "http://supervisor/discovery" \
+      -H "Authorization: Bearer ${SUPERVISOR_TOKEN}" \
+      -H "Content-Type: application/json" \
+      -d "{
+        \"service\": \"automautist\",
+        \"config\": {
+          \"host\": \"${ADDON_IP}\",
+          \"port\": ${INGRESS_PORT},
+          \"addon_slug\": \"${ADDON_SLUG}\",
+          \"version\": \"${ADDON_VERSION}\"
+        }
+      }" >/dev/null || true
+fi
 
 echo "[AutoMAutist:TIME] ${BOOT_DATE}"
 echo "============================================================================"

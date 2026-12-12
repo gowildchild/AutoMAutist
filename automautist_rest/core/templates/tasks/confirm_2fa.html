@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Confirm Task: {{ task.friendly_name }} | AutoMAutist{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center my-4">
+  <div class="col-md-7 col-lg-6">
+    <div class="card shadow border-2">
+      <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center py-2">
+        <span class="fw-bold">Task Verification Portal</span>
+        <span class="badge bg-secondary font-monospace">{{ task.slug }}</span>
+      </div>
+
+      <div class="card-body p-4">
+        <h4 class="fw-bold mb-1">{{ task.friendly_name }}</h4>
+        {% if task.description %}
+          <p class="text-muted small mb-3">{{ task.description }}</p>
+        {% endif %}
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <span class="badge bg-warning text-dark text-uppercase">State: {{ run.state }}</span>
+          <span class="badge bg-dark font-monospace">⏱ Open: {{ open_duration }}</span>
+          <span class="badge bg-secondary">Snoozes: {{ run.snooze_count }}</span>
+        </div>
+
+        {% if error_msg %}
+          <div class="alert alert-danger py-2 fw-bold">{{ error_msg }}</div>
+        {% endif %}
+
+        {% if result_data %}
+          <div class="alert alert-success">
+            <div class="fw-bold mb-1">✅ Verification Accepted!</div>
+            <div class="small">
+              {{ result_data.message|default:"Task has been confirmed and cleared." }}
+              {% if result_data.human_duration %}
+                <br>Total duration: <strong>{{ result_data.human_duration }}</strong>
+              {% endif %}
+            </div>
+          </div>
+          <a href="{% url 'tasks-manager-ui' %}" class="btn btn-outline-secondary btn-sm">Open Tasks Console</a>
+        {% elif run.state == 'acked' or run.state == 'closed' %}
+          <div class="alert alert-info mb-0">
+            ℹ️ This task run is already <strong>{{ run.state }}</strong>. No further action is needed.
+          </div>
+        {% else %}
+          <form method="post" class="d-flex flex-column gap-3">
+            {% csrf_token %}
+            <div>
+              <label for="challenge_code" class="form-label fw-bold">
+                2FA Confirmation Code
+              </label>
+              <input type="text"
+                     id="challenge_code"
+                     name="challenge_code"
+                     class="form-control form-control-lg font-monospace text-center"
+                     placeholder="Enter 2FA code"
+                     autocomplete="one-time-code"
+                     required
+                     autofocus>
+            </div>
+
+            {% if requires_3fa %}
+              <div>
+                <label for="third_factor_code" class="form-label fw-bold text-danger">
+                  3FA Caregiver / Secondary Verification Code
+                </label>
+                <input type="text"
+                       id="third_factor_code"
+                       name="third_factor_code"
+                       class="form-control form-control-lg font-monospace text-center border-danger"
+                       placeholder="Enter 3FA caregiver/NFC code"
+                       autocomplete="off"
+                       required>
+                <div class="form-text">
+                  This task requires dual-factor confirmation (user + caregiver/physical checkpoint).
+                </div>
+              </div>
+            {% endif %}
+
+            <button type="submit" class="btn btn-success btn-lg fw-bold w-100 mt-1">
+              ✅ Confirm & Clear Task
+            </button>
+          </form>
+        {% endif %}
+      </div>
+
+      <div class="card-footer text-muted small font-monospace d-flex justify-content-between">
+        <span>Run: {{ run.run_uuid|slice:":8" }}…</span>
+        <span>AutoMAutist 2FA/3FA</span>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

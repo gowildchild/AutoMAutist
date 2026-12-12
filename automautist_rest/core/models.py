@@ -17,7 +17,7 @@ from django.db import models
 
 
 class ApiAuditLog(models.Model):
-    """Records incoming /api/* requests and HTTP >= 400 mishaps for dashboard visibility."""
+    """Records incoming /api/* requests and HTTP >= 400 failures for dashboard visibility."""
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     method = models.CharField(max_length=10)
     path = models.CharField(max_length=255, db_index=True)

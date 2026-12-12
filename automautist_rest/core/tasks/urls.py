@@ -18,13 +18,19 @@ from core.tasks import views
 
 urlpatterns = [
     path("ui/tasks/", views.manager_ui, name="tasks-manager-ui"),
+    path("tasks/confirm/<uuid:run_uuid>/", views.public_confirm_2fa_view, name="tasks-public-confirm-2fa"),
     path("api/tasks/", views.task_collection, name="api-tasks-list"),
+    path("api/tasks/active/", views.task_active_alerts, name="api-tasks-active"),
+    path("api/tasks/audit-logs/", views.task_audit_logs, name="api-tasks-audit-logs"),
+    path("api/tasks/presets/export/", views.task_presets_export, name="api-tasks-presets-export"),
+    path("api/tasks/presets/import/", views.task_presets_import, name="api-tasks-presets-import"),
     path("api/tasks/<slug:slug>/", views.task_crud, name="api-tasks-crud"),
     path("api/tasks/<slug:slug>/lock/", views.task_lock, name="api-tasks-lock"),
     path("api/tasks/<slug:slug>/erase/", views.task_erase, name="api-tasks-erase"),
     path("api/tasks/<slug:slug>/start/", views.task_start, name="api-tasks-start"),
     path("api/tasks/monitor/<uuid:run_uuid>/", views.task_monitor, name="api-tasks-monitor"),
     path("api/tasks/snooze/<uuid:run_uuid>/", views.task_snooze, name="api-tasks-snooze"),
+    path("api/tasks/supersnooze/<uuid:run_uuid>/", views.task_supersnooze, name="api-tasks-supersnooze"),
     path("api/tasks/ack/<uuid:run_uuid>/", views.task_ack, name="api-tasks-ack"),
     path("api/tasks/2fack/<uuid:run_uuid>/", views.task_2fack, name="api-tasks-2fack"),
 ]

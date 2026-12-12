@@ -56,6 +56,7 @@ class TaskRun(models.Model):
     """Represents one active/historical execution of a Task, bound to a unique run_uuid and bit-packed snooze_token."""
     STATE_ACTIVE = "active"
     STATE_SNOOZED = "snoozed"
+    STATE_SUPERSNOOZED = "supersnoozed"
     STATE_MAXIMUM = "maximum"
     STATE_ACKED = "acked"
     STATE_CLOSED = "closed"
@@ -72,7 +73,11 @@ class TaskRun(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
 
     snooze_count = models.PositiveIntegerField(default=0)
+    super_snooze_count = models.PositiveIntegerField(default=0)
     nag_count = models.PositiveIntegerField(default=0)
+    escalation_step = models.PositiveIntegerField(default=0)
+    alert_acked = models.BooleanField(default=False)
+    clear_confirm_pending = models.BooleanField(default=False)
     total_snoozed_seconds = models.PositiveIntegerField(default=0)
     open_duration_seconds = models.PositiveIntegerField(default=0)
 

@@ -165,10 +165,26 @@
 
 - Now supports MQTT, REST, Webhooks and Pushover out of the box!
 - Highly customizable and should be fully customizable soon, so anyone can use it.
-- Added hooks for custom tags, custom values, processing and token processing
-- Soon the mood will be possible to be read/changed/tracked through Home Assistant
-- Almost at milestone 2
+- Added hooks for custom tags, custom values, processing and token processing.
+- Soon the mood will be possible to be read/changed/tracked through Home Assistant.
+- Almost at milestone 2.
 
 ## 0.1.21-milestone
 
-- Milestone-2
+- Milestone-2 released, with logo, some edits with readme file.
+
+## 0.1.22-connect
+
+- Creating a safe and sound connection with Home Assistant, seeding default action providers.
+- Zero-touch Supervisor authentication with Home Assistant.
+- Auditing and Hardening of access policies.
+- Better endpoint protection.
+- Creating an on-consent-based neurodivergent data sharing for customizing automations.
+
+## 0.1.23-integrate
+
+- Adding Home Assistant Integration available at github.com/gowildchild/AutoMAutist-homeassistant
+
+## 0.1.24-integrate
+
+- Last finishing touches for this release

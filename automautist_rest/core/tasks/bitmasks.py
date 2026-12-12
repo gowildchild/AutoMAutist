@@ -19,22 +19,26 @@ import zlib
 
 
 class TaskSnoozeParameters(IntFlag):
-    NO_EXTRA_DETAILS   = 0
-    SNOOZE_ALLOWED     = 1 << 0   # 1
-    SNOOZE_AUTOMATIC   = 1 << 1   # 2
-    SNOOZE_MAXIMUM     = 1 << 2   # 4
-    SNOOZE_NAG         = 1 << 3   # 8
-    SNOOZE_LOCKED      = 1 << 4   # 16
-    ALERT_MAX_NAGGING  = 1 << 5   # 32
-    ALERT_MAX_SECONDARY= 1 << 6   # 64
-    ALERT_REQUIRES_2FA = 1 << 7   # 128
-    ALERT_REQUIRES_3FA = 1 << 8   # 256
-    ALERT_LOG_ACTIONS  = 1 << 9   # 512
-    ALERT_KEEP_HIGH    = 1 << 10  # 1024
-    ALERT_CLEAR_ACK    = 1 << 11  # 2048
-    ALERT_DISCRETE_ACK = 1 << 12  # 4096
-    ALERT_ON_DASHBOARD = 1 << 13  # 8192
-    ALERT_DELIVERY_ERR = 1 << 14  # 16384
+    NO_EXTRA_DETAILS    = 0
+    SNOOZE_ALLOWED      = 1 << 0   # 1
+    SNOOZE_AUTOMATIC    = 1 << 1   # 2
+    SNOOZE_MAXIMUM      = 1 << 2   # 4
+    SNOOZE_NAG          = 1 << 3   # 8
+    SNOOZE_LOCKED       = 1 << 4   # 16
+    ALERT_MAX_NAGGING   = 1 << 5   # 32
+    ALERT_MAX_SECONDARY = 1 << 6   # 64
+    ALERT_REQUIRES_2FA  = 1 << 7   # 128
+    ALERT_REQUIRES_3FA  = 1 << 8   # 256
+    ALERT_LOG_ACTIONS   = 1 << 9   # 512
+    ALERT_KEEP_HIGH     = 1 << 10  # 1024
+    ALERT_CLEAR_ACK     = 1 << 11  # 2048
+    ALERT_DISCRETE_ACK  = 1 << 12  # 4096
+    ALERT_ON_DASHBOARD  = 1 << 13  # 8192
+    ALERT_DELIVERY_ERR  = 1 << 14  # 16384
+    SNOOZE_SUPER        = 1 << 15  # 32768: Allow extended SuperSnooze pause
+    ALERT_RECURRING     = 1 << 16  # 65536: Auto-requeue next cycle after clear/retire
+    ALERT_RETIRE_ACK    = 1 << 17  # 131072: Retire current overdue cycle cleanly on ack
+    ALERT_CLEAR_CONFIRM = 1 << 18  # 262144: Require explicit second confirmation before clearing
 
 
 class TaskAlertChannel(IntFlag):
@@ -90,6 +94,24 @@ class TaskSnoozeTime(IntFlag):
             return hours * 60
         return raw * 15
 
+def format_human_duration(seconds: int) -> str:
+    """Returns '<1m', '24m', '1h 15m', or '2d 3h 10m'."""
+    secs = max(0, int(seconds))
+    if secs < 60:
+        return "<1m"
+    total_mins, _ = divmod(secs, 60)
+    days, rem_mins = divmod(total_mins, 1440)
+    hours, mins = divmod(rem_mins, 60)
+    parts = []
+    if days:
+        parts.append(f"{days}d")
+    if hours:
+        parts.append(f"{hours}h")
+    if mins or not parts:
+        parts.append(f"{mins}m")
+    return " ".join(parts)
+
+
 
 @dataclass
 class SnoozeTokenData:
@@ -113,7 +135,7 @@ class SnoozeTokenData:
     def encode(self) -> str:
         body = (
             f"{self.last_alert_ts & 0xFFFFFFFF:08X}-"
-            f"{self.snooze_params & 0xFFFF:04X}-"
+            f"{self.snooze_params & 0xFFFFFFFF:08X}-"
             f"{self.last_ack_ts & 0xFFFFFFFF:08X}-"
             f"{self.last_snooze_ts & 0xFFFFFFFF:08X}-"
             f"{self.snooze_time & 0xFFFF:04X}-"

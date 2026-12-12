@@ -16,6 +16,7 @@
 # actions/views.py
 import json
 import secrets
+from datetime import timedelta
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -179,7 +180,6 @@ def action_oauth_handshake(request, slug: str):
     refresh_oauth2_if_needed(p)
     return JsonResponse({"slug": p.slug, "token_expires_at": p.token_expires_at.isoformat() if p.token_expires_at else None})
 
-
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
 def endpoint_policy_collection(request):
@@ -206,23 +206,38 @@ def endpoint_policy_collection(request):
         })
 
     body = json.loads(request.body or "{}")
-    days = int(body.get("expiration_days") or 0)
+    name = str(body.get("name", "")).strip()
+    endpoint_uuid = str(body.get("endpoint_uuid", "")).strip()
+    if not name or not endpoint_uuid:
+        return JsonResponse({"error": "Both 'name' and 'endpoint_uuid' are required"}, status=400)
+
+    days = int(body.get("expires_days") or body.get("expiration_days") or 0)
     expires_at = timezone.now() + timedelta(days=days) if days > 0 else None
 
-    pol = EndpointAccessPolicy.objects.create(
-        name=body["name"].strip(),
-        endpoint_uuid=body["endpoint_uuid"].strip(),
-        signing_secret=secrets.token_urlsafe(36),
-        is_active=True,
-        expires_at=expires_at,
-        allowed_asns=[int(a) for a in body.get("allowed_asns", []) if str(a).strip().isdigit()],
-        allowed_cidrs=[c.strip() for c in body.get("allowed_cidrs", []) if c.strip()],
-        allowed_scopes=[s.strip() for s in body.get("allowed_scopes", []) if s.strip()],
-    )
+    def _split_list(val):
+        if isinstance(val, str):
+            return [x.strip() for x in val.split(",") if x.strip()]
+        if isinstance(val, list):
+            return [str(x).strip() for x in val if str(x).strip()]
+        return []
+
+    try:
+        pol = EndpointAccessPolicy.objects.create(
+            name=name,
+            endpoint_uuid=endpoint_uuid,
+            signing_secret=secrets.token_urlsafe(36),
+            is_active=True,
+            expires_at=expires_at,
+            allowed_asns=[int(a) for a in _split_list(body.get("allowed_asns")) if a.isdigit()],
+            allowed_cidrs=_split_list(body.get("allowed_cidrs")),
+            allowed_scopes=_split_list(body.get("allowed_scopes")),
+        )
+    except Exception as exc:
+        return JsonResponse({"error": f"Invalid policy parameters: {exc}"}, status=400)
+
     return JsonResponse({
         "id": pol.id,
         "name": pol.name,
         "endpoint_uuid": str(pol.endpoint_uuid),
         "token": pol.issue_stateless_token(),
     }, status=201)
-
